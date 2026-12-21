@@ -2,7 +2,7 @@
 
 O **OpsFlow** é uma plataforma full stack para modelagem, simulação, execução, monitoramento e automação de processos operacionais. O produto combina um motor de workflows multi-tenant com um **Digital Twin arquitetônico** em tempo real: cada fase vira uma plataforma isométrica, cada caso desliza sobre trilhas luminosas e o gestor enxerga em poucos segundos onde o gargalo está nascendo.
 
-Este repositório está na **Fase 0 — Fundação**. A API NestJS, o schema Prisma multi-tenant, o `GET /health`, o shell do palco SVG e o CI já estão no lugar. Autenticação, CRUD de processos/casos, simulação What-If, Three.js e o copiloto de IA ficam para as releases seguintes.
+Este repositório está na **Release 1 — Core de negócio**. A API autentica por JWT, isola cada organização pelo `organizationId` e expõe o CRUD de processos, fases, transições e casos. A máquina de estados valida cada movimento contra `PhaseTransition` e grava `CaseEvent`. Simulação What-If, Three.js e o copiloto de IA ficam para as releases seguintes.
 
 ## Visão do produto
 
@@ -17,8 +17,11 @@ Este repositório está na **Fase 0 — Fundação**. A API NestJS, o schema Pri
 OpsFlow/
 ├── apps/
 │   ├── api/                 # NestJS + Prisma + PostgreSQL
-│   │   ├── prisma/          # schema multi-tenant e migration inicial
+│   │   ├── prisma/          # schema multi-tenant e migrations
 │   │   └── src/
+│   │       ├── auth/        # JWT, Guards e @CurrentUser
+│   │       ├── processes/   # processos, fases e transições
+│   │       ├── cases/       # casos, máquina de estados e CaseEvent
 │   │       ├── health/      # GET /health
 │   │       └── prisma/      # PrismaModule / PrismaService
 │   └── web/                 # Next.js App Router + Tailwind
@@ -71,14 +74,14 @@ cp .env.example apps/web/.env.local
 docker compose up -d
 ```
 
-5. Gere o client Prisma e aplique a migration inicial:
+5. Gere o client Prisma e aplique as migrations:
 
 ```bash
 pnpm prisma:generate
 pnpm prisma:migrate
 ```
 
-Na primeira execução do `migrate`, aceite o nome já existente (`init`) ou rode `pnpm --filter @opsflow/api exec prisma migrate deploy` para aplicar a migration versionada sem criar outra.
+Para aplicar só as migrations versionadas, rode `pnpm --filter @opsflow/api exec prisma migrate deploy`. Defina `JWT_SECRET` no `.env` da API antes de subir o NestJS.
 
 6. Suba API e web:
 
@@ -122,7 +125,15 @@ A página inicial consulta `/health` e mostra o shell do palco isométrico com u
 }
 ```
 
-Se o PostgreSQL não responder, a API continua no ar com `status: "degraded"` e `db.status: "down"`. Os testes unitário e HTTP mockam o `PrismaService`, então o CI não depende de serviços externos.
+Se o PostgreSQL não responder, a API continua no ar com `status: "degraded"` e `db.status: "down"`. O teste HTTP de `/health` ainda mocka o `PrismaService`. Os testes da Release 1 sobem a API contra o PostgreSQL e cobrem isolamento entre organizações e transições inválidas.
+
+## Autenticação e domínio
+
+`POST /auth/register` cria a organização e o primeiro usuário. `POST /auth/login` recebe `organizationSlug`, `email` e `password`, porque o e-mail é único dentro da organização. As demais rotas exigem `Authorization: Bearer <token>`.
+
+- Processos nascem em `DRAFT`. Fases e transições só mudam nesse estado. `POST /processes/:id/publish` valida o grafo e publica em `ACTIVE`.
+- Casos só abrem em processo `ACTIVE`, entram na fase de menor `order` e só avançam quando existe `PhaseTransition` da fase atual para o destino. Fase terminal conclui o caso. Cada criação e movimento grava `CaseEvent`.
+- Recurso de outra organização responde `404`, sem vazar existência.
 
 ## Stack desta fase
 
@@ -137,12 +148,11 @@ Se o PostgreSQL não responder, a API continua no ar com `status: "degraded"` e 
 | Infra local | Docker Compose (PostgreSQL 16 + Redis 7) |
 | CI | GitHub Actions |
 
-Redis já sobe no Compose porque a Release 2 usa BullMQ; a Fase 0 ainda não publica filas.
+Redis já sobe no Compose porque a Release 2 usa BullMQ; a Release 1 ainda não publica filas. O CI sobe PostgreSQL 16, aplica as migrations e roda os testes HTTP.
 
-## Fora do escopo da Fase 0
+## Fora do escopo da Release 1
 
-- `AuthModule`, `ProcessesModule`, `CasesModule`
-- Máquina de estados e regras de transição
+- Stream de eventos, palco ligado ao estado real e builder visual
 - Three.js / React Three Fiber
 - Copiloto de IA e motor What-If
 
