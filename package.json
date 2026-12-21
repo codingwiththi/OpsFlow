@@ -1,0 +1,28 @@
+{
+  "name": "opsflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpsFlow — Digital Twin de processos operacionais (monorepo)",
+  "license": "MIT",
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=24.9.0",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @opsflow/api --filter @opsflow/web dev",
+    "dev:api": "pnpm --filter @opsflow/api dev",
+    "dev:web": "pnpm --filter @opsflow/web dev",
+    "build": "pnpm --filter @opsflow/api build && pnpm --filter @opsflow/web build",
+    "lint": "pnpm --filter @opsflow/api lint && pnpm --filter @opsflow/web lint",
+    "typecheck": "pnpm --filter @opsflow/api typecheck && pnpm --filter @opsflow/web typecheck",
+    "test": "pnpm --filter @opsflow/api test && pnpm --filter @opsflow/web test",
+    "format": "prettier --write .",
+    "prisma:generate": "pnpm --filter @opsflow/api prisma:generate",
+    "prisma:validate": "pnpm --filter @opsflow/api prisma:validate",
+    "prisma:migrate": "pnpm --filter @opsflow/api prisma:migrate"
+  },
+  "devDependencies": {
+    "prettier": "3.10.3"
+  }
+}
