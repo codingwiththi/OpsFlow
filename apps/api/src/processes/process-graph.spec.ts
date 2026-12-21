@@ -26,4 +26,51 @@ describe('assertProcessCanPublish', () => {
       ),
     ).toThrow(BadRequestException);
   });
+
+  it('rejeita grafo em que a fase inicial não alcança a terminal', () => {
+    expect(() =>
+      assertProcessCanPublish(
+        [
+          { id: 'inicio', order: 0, isTerminal: false },
+          { id: 'ciclo', order: 1, isTerminal: false },
+          { id: 'fim', order: 2, isTerminal: true },
+        ],
+        [
+          { fromPhaseId: 'inicio', toPhaseId: 'ciclo' },
+          { fromPhaseId: 'ciclo', toPhaseId: 'inicio' },
+        ],
+      ),
+    ).toThrow(BadRequestException);
+  });
+
+  it('rejeita ramo alcançável que nunca chega a uma terminal', () => {
+    expect(() =>
+      assertProcessCanPublish(
+        [
+          { id: 'inicio', order: 0, isTerminal: false },
+          { id: 'fim', order: 1, isTerminal: true },
+          { id: 'desvio', order: 2, isTerminal: false },
+          { id: 'desvio-b', order: 3, isTerminal: false },
+        ],
+        [
+          { fromPhaseId: 'inicio', toPhaseId: 'fim' },
+          { fromPhaseId: 'inicio', toPhaseId: 'desvio' },
+          { fromPhaseId: 'desvio', toPhaseId: 'desvio-b' },
+          { fromPhaseId: 'desvio-b', toPhaseId: 'desvio' },
+        ],
+      ),
+    ).toThrow(BadRequestException);
+  });
+
+  it('rejeita transição com condition enquanto não houver avaliador', () => {
+    expect(() =>
+      assertProcessCanPublish(phases, [
+        {
+          fromPhaseId: 'triagem',
+          toPhaseId: 'go-live',
+          condition: 'tier == alto',
+        },
+      ]),
+    ).toThrow(BadRequestException);
+  });
 });

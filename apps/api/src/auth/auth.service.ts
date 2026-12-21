@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { compare, hash } from 'bcryptjs';
+import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthTokenResponse, AuthUser, JwtPayload } from './auth.types';
 import { LoginDto } from './dto/login.dto';
@@ -33,33 +34,44 @@ export class AuthService {
 
     const passwordHash = await hash(dto.password, PASSWORD_ROUNDS);
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      const organization = await tx.organization.create({
-        data: {
-          name: dto.organizationName,
-          slug: dto.organizationSlug,
-        },
+    try {
+      const created = await this.prisma.$transaction(async (tx) => {
+        const organization = await tx.organization.create({
+          data: {
+            name: dto.organizationName,
+            slug: dto.organizationSlug,
+          },
+        });
+
+        const user = await tx.user.create({
+          data: {
+            organizationId: organization.id,
+            email: dto.email,
+            name: dto.name,
+            passwordHash,
+          },
+          select: {
+            id: true,
+            organizationId: true,
+            email: true,
+            name: true,
+          },
+        });
+
+        return { organization, user };
       });
 
-      const user = await tx.user.create({
-        data: {
-          organizationId: organization.id,
-          email: dto.email,
-          name: dto.name,
-          passwordHash,
-        },
-        select: {
-          id: true,
-          organizationId: true,
-          email: true,
-          name: true,
-        },
-      });
+      return this.toTokenResponse(created.user, created.organization);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('Já existe uma organização com este slug');
+      }
 
-      return { organization, user };
-    });
-
-    return this.toTokenResponse(created.user, created.organization);
+      throw error;
+    }
   }
 
   async login(dto: LoginDto): Promise<AuthTokenResponse> {

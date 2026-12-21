@@ -6,6 +6,7 @@ import {
 import { Prisma } from '../generated/prisma/client';
 import { CaseStatus, ProcessStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
+import { hasTransitionCondition } from '../processes/transition-condition';
 import { CaseEventType } from './case-events';
 import { assertCaseCanMove } from './case-state-machine';
 import { CreateCaseDto } from './dto/create-case.dto';
@@ -165,6 +166,7 @@ export class CasesService {
       caseStatus: current.status,
       processStatus: process.status,
       transitionExists: Boolean(transition),
+      transitionHasCondition: hasTransitionCondition(transition?.condition),
     });
 
     const nextStatus = target.isTerminal
@@ -172,14 +174,25 @@ export class CasesService {
       : CaseStatus.IN_PROGRESS;
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.case.update({
-        where: { id: current.id },
+      const updated = await tx.case.updateMany({
+        where: {
+          id: current.id,
+          organizationId,
+          currentPhaseId: current.currentPhaseId,
+          status: current.status,
+        },
         data: {
           currentPhaseId: target.id,
           status: nextStatus,
           enteredPhaseAt: new Date(),
         },
       });
+
+      if (updated.count !== 1) {
+        throw new ConflictException(
+          'O caso foi alterado por outro movimento; recarregue e tente de novo',
+        );
+      }
 
       await tx.caseEvent.create({
         data: {

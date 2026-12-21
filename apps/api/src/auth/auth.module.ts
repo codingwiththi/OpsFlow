@@ -6,6 +6,7 @@ import { PassportModule } from '@nestjs/passport';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { requireJwtSecret } from './jwt-secret';
 import { JwtStrategy } from './jwt.strategy';
 
 @Module({
@@ -15,14 +16,11 @@ import { JwtStrategy } from './jwt.strategy';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
-        const secret = config.get<string>('JWT_SECRET');
-        if (!secret) {
-          throw new Error('JWT_SECRET é obrigatório');
-        }
+        const secret = requireJwtSecret(config.get<string>('JWT_SECRET'));
 
         return {
           secret,
-          signOptions: { expiresIn: '12h' },
+          signOptions: { expiresIn: '12h', algorithm: 'HS256' as const },
         };
       },
     }),

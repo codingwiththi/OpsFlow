@@ -32,4 +32,15 @@ describe('assertCaseCanMove', () => {
       }),
     ).toThrow(ConflictException);
   });
+
+  it('recusa transição com condition enquanto não houver avaliador', () => {
+    expect(() =>
+      assertCaseCanMove({
+        caseStatus: CaseStatus.OPEN,
+        processStatus: ProcessStatus.ACTIVE,
+        transitionExists: true,
+        transitionHasCondition: true,
+      }),
+    ).toThrow(ConflictException);
+  });
 });

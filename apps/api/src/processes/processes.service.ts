@@ -13,11 +13,17 @@ import { CreateTransitionDto } from './dto/create-transition.dto';
 import { UpdatePhaseDto } from './dto/update-phase.dto';
 import { UpdateProcessDto } from './dto/update-process.dto';
 import { assertProcessCanPublish } from './process-graph';
+import { assertTransitionConditionUnsupported } from './transition-condition';
 
 const processDetailInclude = {
   phases: { orderBy: { order: 'asc' as const } },
   transitions: { orderBy: { createdAt: 'asc' as const } },
 } satisfies Prisma.ProcessInclude;
+
+type ProcessLockRow = {
+  id: string;
+  status: ProcessStatus;
+};
 
 @Injectable()
 export class ProcessesService {
@@ -59,62 +65,77 @@ export class ProcessesService {
     processId: string,
     dto: UpdateProcessDto,
   ) {
-    const process = await this.requireDraft(organizationId, processId);
+    return this.prisma.$transaction(async (tx) => {
+      const process = await this.lockDraft(tx, organizationId, processId);
 
-    return this.prisma.process.update({
-      where: { id: process.id },
-      data: {
-        name: dto.name,
-        description: dto.description,
-      },
+      return tx.process.update({
+        where: { id: process.id },
+        data: {
+          name: dto.name,
+          description: dto.description,
+        },
+      });
     });
   }
 
   async remove(organizationId: string, processId: string) {
-    const process = await this.requireDraft(organizationId, processId);
-    const caseCount = await this.prisma.case.count({
-      where: { processId: process.id, organizationId },
+    return this.prisma.$transaction(async (tx) => {
+      const process = await this.lockDraft(tx, organizationId, processId);
+      const caseCount = await tx.case.count({
+        where: { processId: process.id, organizationId },
+      });
+
+      if (caseCount > 0) {
+        throw new ConflictException(
+          'Não é possível excluir um processo que já possui casos',
+        );
+      }
+
+      await tx.process.delete({ where: { id: process.id } });
+      return { id: process.id };
     });
-
-    if (caseCount > 0) {
-      throw new ConflictException(
-        'Não é possível excluir um processo que já possui casos',
-      );
-    }
-
-    await this.prisma.process.delete({ where: { id: process.id } });
-    return { id: process.id };
   }
 
   async publish(organizationId: string, processId: string) {
-    const process = await this.get(organizationId, processId);
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await this.lockProcess(tx, organizationId, processId);
 
-    if (process.status !== ProcessStatus.DRAFT) {
-      throw new ConflictException('Somente processos em DRAFT podem ser publicados');
-    }
+      if (locked.status !== ProcessStatus.DRAFT) {
+        throw new ConflictException(
+          'Somente processos em DRAFT podem ser publicados',
+        );
+      }
 
-    assertProcessCanPublish(process.phases, process.transitions);
+      const process = await tx.process.findFirstOrThrow({
+        where: { id: locked.id, organizationId },
+        include: processDetailInclude,
+      });
 
-    return this.prisma.process.update({
-      where: { id: process.id },
-      data: { status: ProcessStatus.ACTIVE },
-      include: processDetailInclude,
+      assertProcessCanPublish(process.phases, process.transitions);
+
+      return tx.process.update({
+        where: { id: process.id },
+        data: { status: ProcessStatus.ACTIVE },
+        include: processDetailInclude,
+      });
     });
   }
 
   async archive(organizationId: string, processId: string) {
-    const process = await this.get(organizationId, processId);
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await this.lockProcess(tx, organizationId, processId);
 
-    if (process.status !== ProcessStatus.ACTIVE) {
-      throw new ConflictException(
-        'Somente processos ACTIVE podem ser arquivados',
-      );
-    }
+      if (locked.status !== ProcessStatus.ACTIVE) {
+        throw new ConflictException(
+          'Somente processos ACTIVE podem ser arquivados',
+        );
+      }
 
-    return this.prisma.process.update({
-      where: { id: process.id },
-      data: { status: ProcessStatus.ARCHIVED },
-      include: processDetailInclude,
+      return tx.process.update({
+        where: { id: locked.id },
+        data: { status: ProcessStatus.ARCHIVED },
+        include: processDetailInclude,
+      });
     });
   }
 
@@ -123,19 +144,21 @@ export class ProcessesService {
     processId: string,
     dto: CreatePhaseDto,
   ) {
-    const process = await this.requireDraft(organizationId, processId);
-
     try {
-      return await this.prisma.phase.create({
-        data: {
-          processId: process.id,
-          name: dto.name,
-          order: dto.order,
-          slaHours: dto.slaHours,
-          capacity: dto.capacity,
-          estimatedHours: dto.estimatedHours,
-          isTerminal: dto.isTerminal ?? false,
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        const process = await this.lockDraft(tx, organizationId, processId);
+
+        return tx.phase.create({
+          data: {
+            processId: process.id,
+            name: dto.name,
+            order: dto.order,
+            slaHours: dto.slaHours,
+            capacity: dto.capacity,
+            estimatedHours: dto.estimatedHours,
+            isTerminal: dto.isTerminal ?? false,
+          },
+        });
       });
     } catch (error) {
       this.rethrowUnique(error, 'Já existe uma fase com esta ordem');
@@ -148,20 +171,22 @@ export class ProcessesService {
     phaseId: string,
     dto: UpdatePhaseDto,
   ) {
-    await this.requireDraft(organizationId, processId);
-    await this.requirePhase(processId, phaseId);
-
     try {
-      return await this.prisma.phase.update({
-        where: { id: phaseId },
-        data: {
-          name: dto.name,
-          order: dto.order,
-          slaHours: dto.slaHours,
-          capacity: dto.capacity,
-          estimatedHours: dto.estimatedHours,
-          isTerminal: dto.isTerminal,
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        await this.lockDraft(tx, organizationId, processId);
+        await this.requirePhase(tx, processId, phaseId);
+
+        return tx.phase.update({
+          where: { id: phaseId },
+          data: {
+            name: dto.name,
+            order: dto.order,
+            slaHours: dto.slaHours,
+            capacity: dto.capacity,
+            estimatedHours: dto.estimatedHours,
+            isTerminal: dto.isTerminal,
+          },
+        });
       });
     } catch (error) {
       this.rethrowUnique(error, 'Já existe uma fase com esta ordem');
@@ -173,10 +198,12 @@ export class ProcessesService {
     processId: string,
     phaseId: string,
   ) {
-    await this.requireDraft(organizationId, processId);
-    await this.requirePhase(processId, phaseId);
-    await this.prisma.phase.delete({ where: { id: phaseId } });
-    return { id: phaseId };
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockDraft(tx, organizationId, processId);
+      await this.requirePhase(tx, processId, phaseId);
+      await tx.phase.delete({ where: { id: phaseId } });
+      return { id: phaseId };
+    });
   }
 
   async createTransition(
@@ -184,24 +211,26 @@ export class ProcessesService {
     processId: string,
     dto: CreateTransitionDto,
   ) {
-    const process = await this.requireDraft(organizationId, processId);
+    assertTransitionConditionUnsupported(dto.condition);
 
     if (dto.fromPhaseId === dto.toPhaseId) {
       throw new BadRequestException('Transição não pode ligar a fase a si mesma');
     }
 
-    await this.requirePhase(process.id, dto.fromPhaseId);
-    await this.requirePhase(process.id, dto.toPhaseId);
-
     try {
-      return await this.prisma.phaseTransition.create({
-        data: {
-          processId: process.id,
-          fromPhaseId: dto.fromPhaseId,
-          toPhaseId: dto.toPhaseId,
-          label: dto.label,
-          condition: dto.condition,
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        const process = await this.lockDraft(tx, organizationId, processId);
+        await this.requirePhase(tx, process.id, dto.fromPhaseId);
+        await this.requirePhase(tx, process.id, dto.toPhaseId);
+
+        return tx.phaseTransition.create({
+          data: {
+            processId: process.id,
+            fromPhaseId: dto.fromPhaseId,
+            toPhaseId: dto.toPhaseId,
+            label: dto.label,
+          },
+        });
       });
     } catch (error) {
       this.rethrowUnique(error, 'Esta transição já existe');
@@ -213,28 +242,48 @@ export class ProcessesService {
     processId: string,
     transitionId: string,
   ) {
-    await this.requireDraft(organizationId, processId);
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockDraft(tx, organizationId, processId);
 
-    const transition = await this.prisma.phaseTransition.findFirst({
-      where: { id: transitionId, processId },
+      const transition = await tx.phaseTransition.findFirst({
+        where: { id: transitionId, processId },
+      });
+
+      if (!transition) {
+        throw new NotFoundException('Transição não encontrada');
+      }
+
+      await tx.phaseTransition.delete({ where: { id: transition.id } });
+      return { id: transition.id };
     });
-
-    if (!transition) {
-      throw new NotFoundException('Transição não encontrada');
-    }
-
-    await this.prisma.phaseTransition.delete({ where: { id: transition.id } });
-    return { id: transition.id };
   }
 
-  private async requireDraft(organizationId: string, processId: string) {
-    const process = await this.prisma.process.findFirst({
-      where: { id: processId, organizationId },
-    });
+  private async lockProcess(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    processId: string,
+  ): Promise<ProcessLockRow> {
+    const rows = await tx.$queryRaw<ProcessLockRow[]>`
+      SELECT id, status
+      FROM "Process"
+      WHERE id = ${processId} AND "organizationId" = ${organizationId}
+      FOR UPDATE
+    `;
 
+    const process = rows[0];
     if (!process) {
       throw new NotFoundException('Processo não encontrado');
     }
+
+    return process;
+  }
+
+  private async lockDraft(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    processId: string,
+  ): Promise<ProcessLockRow> {
+    const process = await this.lockProcess(tx, organizationId, processId);
 
     if (process.status !== ProcessStatus.DRAFT) {
       throw new ConflictException(
@@ -245,8 +294,12 @@ export class ProcessesService {
     return process;
   }
 
-  private async requirePhase(processId: string, phaseId: string) {
-    const phase = await this.prisma.phase.findFirst({
+  private async requirePhase(
+    tx: Prisma.TransactionClient,
+    processId: string,
+    phaseId: string,
+  ) {
+    const phase = await tx.phase.findFirst({
       where: { id: phaseId, processId },
     });
 
