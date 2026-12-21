@@ -9,8 +9,23 @@ jobs:
   quality:
     name: lint · typecheck · build · test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: opsflow
+          POSTGRES_PASSWORD: opsflow
+          POSTGRES_DB: opsflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opsflow -d opsflow"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       DATABASE_URL: postgresql://opsflow:opsflow@localhost:5432/opsflow?schema=public
+      JWT_SECRET: ci-jwt-secret-opsflow
       NEXT_PUBLIC_API_URL: http://localhost:3001
     steps:
       - name: Checkout
@@ -44,6 +59,9 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Prisma migrate
+        run: pnpm --filter @opsflow/api exec prisma migrate deploy
 
       - name: Test API
         run: pnpm --filter @opsflow/api test
