@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { UnsupportedConditionError } from '../shared/domain-error';
 
 export function hasTransitionCondition(
   condition: string | null | undefined,
@@ -10,8 +10,6 @@ export function assertTransitionConditionUnsupported(
   condition: string | null | undefined,
 ): void {
   if (hasTransitionCondition(condition)) {
-    throw new BadRequestException(
-      'Condições de transição ainda não são avaliadas; omita o campo condition',
-    );
+    throw new UnsupportedConditionError();
   }
 }

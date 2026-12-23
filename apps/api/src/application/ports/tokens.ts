@@ -1,0 +1,7 @@
+export const UNIT_OF_WORK = Symbol('UNIT_OF_WORK');
+export const PROCESS_REPOSITORY = Symbol('PROCESS_REPOSITORY');
+export const CASE_REPOSITORY = Symbol('CASE_REPOSITORY');
+export const AUTH_REPOSITORY = Symbol('AUTH_REPOSITORY');
+export const PASSWORD_HASHER = Symbol('PASSWORD_HASHER');
+export const TOKEN_SERVICE = Symbol('TOKEN_SERVICE');
+export const DOMAIN_EVENT_PUBLISHER = Symbol('DOMAIN_EVENT_PUBLISHER');

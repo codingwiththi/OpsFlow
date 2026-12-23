@@ -1,4 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  InvalidGraphError,
+  UnsupportedConditionError,
+} from '../shared/domain-error';
 import { hasTransitionCondition } from './transition-condition';
 
 export type GraphPhase = {
@@ -18,21 +21,21 @@ export function assertProcessCanPublish(
   transitions: GraphTransition[],
 ): void {
   if (phases.length < 2) {
-    throw new BadRequestException(
+    throw new InvalidGraphError(
       'Publique o processo somente com pelo menos duas fases',
     );
   }
 
   const terminals = phases.filter((phase) => phase.isTerminal);
   if (terminals.length === 0) {
-    throw new BadRequestException(
+    throw new InvalidGraphError(
       'O processo precisa de ao menos uma fase terminal',
     );
   }
 
   const start = [...phases].sort((a, b) => a.order - b.order)[0];
   if (!start || start.isTerminal) {
-    throw new BadRequestException('A fase inicial não pode ser terminal');
+    throw new InvalidGraphError('A fase inicial não pode ser terminal');
   }
 
   const phaseIds = new Set(phases.map((phase) => phase.id));
@@ -41,17 +44,15 @@ export function assertProcessCanPublish(
       !phaseIds.has(transition.fromPhaseId) ||
       !phaseIds.has(transition.toPhaseId)
     ) {
-      throw new BadRequestException(
+      throw new InvalidGraphError(
         'Há transição apontando para fase de outro processo',
       );
     }
     if (transition.fromPhaseId === transition.toPhaseId) {
-      throw new BadRequestException('Transição não pode ligar a fase a si mesma');
+      throw new InvalidGraphError('Transição não pode ligar a fase a si mesma');
     }
     if (hasTransitionCondition(transition.condition)) {
-      throw new BadRequestException(
-        'Condições de transição ainda não são avaliadas; omita o campo condition',
-      );
+      throw new UnsupportedConditionError();
     }
   }
 
@@ -66,12 +67,12 @@ export function assertProcessCanPublish(
   for (const phase of phases) {
     const count = outgoing.get(phase.id)?.length ?? 0;
     if (phase.isTerminal && count > 0) {
-      throw new BadRequestException(
+      throw new InvalidGraphError(
         'Fase terminal não pode ter transição de saída',
       );
     }
     if (!phase.isTerminal && count === 0) {
-      throw new BadRequestException(
+      throw new InvalidGraphError(
         'Toda fase não terminal precisa de ao menos uma transição de saída',
       );
     }
@@ -84,7 +85,7 @@ export function assertProcessCanPublish(
   );
 
   if (!startReachesTerminal) {
-    throw new BadRequestException(
+    throw new InvalidGraphError(
       'A fase inicial precisa alcançar uma fase terminal',
     );
   }
@@ -94,7 +95,7 @@ export function assertProcessCanPublish(
       terminalIds.has(id),
     );
     if (!reachesTerminal) {
-      throw new BadRequestException(
+      throw new InvalidGraphError(
         'Toda fase alcançável a partir da inicial precisa chegar a uma fase terminal',
       );
     }

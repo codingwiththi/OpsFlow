@@ -1,8 +1,9 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { PrismaService } from '../prisma/prisma.service';
+import type { AuthRepository } from '../application/ports/auth.repository';
+import { AUTH_REPOSITORY } from '../application/ports/tokens';
 import { AuthUser, JwtPayload } from './auth.types';
 import { requireJwtSecret } from './jwt-secret';
 
@@ -10,9 +11,12 @@ import { requireJwtSecret } from './jwt-secret';
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     config: ConfigService,
-    private readonly prisma: PrismaService,
+    @Inject(AUTH_REPOSITORY) private readonly auth: AuthRepository,
   ) {
-    const secret = requireJwtSecret(config.get<string>('JWT_SECRET'));
+    const secret = requireJwtSecret(
+      config.get<string>('JWT_SECRET'),
+      config.get<string>('NODE_ENV') ?? process.env['NODE_ENV'],
+    );
 
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -23,18 +27,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload): Promise<AuthUser> {
-    const user = await this.prisma.user.findFirst({
-      where: {
-        id: payload.sub,
-        organizationId: payload.organizationId,
-      },
-      select: {
-        id: true,
-        organizationId: true,
-        email: true,
-        name: true,
-      },
-    });
+    const user = await this.auth.findUserByIdAndOrganization(
+      payload.sub,
+      payload.organizationId,
+    );
 
     if (!user || user.email !== payload.email) {
       throw new UnauthorizedException('Sessão inválida');

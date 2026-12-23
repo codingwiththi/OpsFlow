@@ -19,11 +19,14 @@ OpsFlow/
 │   ├── api/                 # NestJS + Prisma + PostgreSQL
 │   │   ├── prisma/          # schema multi-tenant e migrations
 │   │   └── src/
-│   │       ├── auth/        # JWT, Guards e @CurrentUser
-│   │       ├── processes/   # processos, fases e transições
-│   │       ├── cases/       # casos, máquina de estados e CaseEvent
-│   │       ├── health/      # GET /health
-│   │       └── prisma/      # PrismaModule / PrismaService
+│   │       ├── domain/         # agregados, grafo e erros de domínio
+│   │       ├── application/    # casos de uso e ports
+│   │       ├── infrastructure/ # adapters Prisma, bcrypt e JWT
+│   │       ├── presentation/   # filtro HTTP de erros de domínio
+│   │       ├── auth/           # JWT, Guards e @CurrentUser
+│   │       ├── processes/      # borda HTTP de processos
+│   │       ├── cases/          # borda HTTP de casos
+│   │       └── health/         # GET /health
 │   └── web/                 # Next.js App Router + Tailwind
 │       ├── app/             # página inicial
 │       ├── components/stage # StageRenderer (SVG isométrico)
@@ -129,7 +132,9 @@ Se o PostgreSQL não responder, a API continua no ar com `status: "degraded"` e 
 
 ## Autenticação e domínio
 
-`POST /auth/register` cria a organização e o primeiro usuário. Slug duplicado responde `409`. `POST /auth/login` recebe `organizationSlug`, `email` e `password`, porque o e-mail é único dentro da organização. As demais rotas exigem `Authorization: Bearer <token>` assinado em HS256. `JWT_SECRET` precisa ter ao menos 32 caracteres e não pode ser o valor de exemplo antigo.
+`POST /auth/register` cria a organização e o primeiro usuário. Slug duplicado responde `409`. `POST /auth/login` recebe `organizationSlug`, `email` e `password`, porque o e-mail é único dentro da organização. As demais rotas exigem `Authorization: Bearer <token>` assinado em HS256. `JWT_SECRET` precisa ter ao menos 32 caracteres. O placeholder de `.env.example` serve só no desenvolvimento local; com `NODE_ENV=production` a API recusa esse valor.
+
+A API segue arquitetura hexagonal: domínio puro, casos de uso, ports e adapters Prisma. As decisões estão em `docs/adr/`.
 
 - Processos nascem em `DRAFT`. Fases e transições só mudam nesse estado, com trava na linha do processo. `POST /processes/:id/publish` valida o grafo — inclusive um caminho da fase inicial até uma terminal — e publica em `ACTIVE`.
 - O campo `condition` da transição é recusado até existir um avaliador. Não fica gravado como regra decorativa.

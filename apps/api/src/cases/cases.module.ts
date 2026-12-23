@@ -1,9 +1,19 @@
 import { Module } from '@nestjs/common';
+import {
+  CreateCaseUseCase,
+  GetCaseUseCase,
+  ListCasesUseCase,
+  MoveCaseUseCase,
+} from '../application/cases/case.use-cases';
 import { CasesController } from './cases.controller';
-import { CasesService } from './cases.service';
 
 @Module({
   controllers: [CasesController],
-  providers: [CasesService],
+  providers: [
+    CreateCaseUseCase,
+    ListCasesUseCase,
+    GetCaseUseCase,
+    MoveCaseUseCase,
+  ],
 })
 export class CasesModule {}
