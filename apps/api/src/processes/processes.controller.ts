@@ -7,6 +7,20 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
+import {
+  ArchiveProcessUseCase,
+  CreatePhaseUseCase,
+  CreateProcessUseCase,
+  CreateTransitionUseCase,
+  DeletePhaseUseCase,
+  DeleteProcessUseCase,
+  DeleteTransitionUseCase,
+  GetProcessUseCase,
+  ListProcessesUseCase,
+  PublishProcessUseCase,
+  UpdatePhaseUseCase,
+  UpdateProcessUseCase,
+} from '../application/processes/process.use-cases';
 import { AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { CreatePhaseDto } from './dto/create-phase.dto';
@@ -14,25 +28,37 @@ import { CreateProcessDto } from './dto/create-process.dto';
 import { CreateTransitionDto } from './dto/create-transition.dto';
 import { UpdatePhaseDto } from './dto/update-phase.dto';
 import { UpdateProcessDto } from './dto/update-process.dto';
-import { ProcessesService } from './processes.service';
 
 @Controller('processes')
 export class ProcessesController {
-  constructor(private readonly processes: ProcessesService) {}
+  constructor(
+    private readonly createProcess: CreateProcessUseCase,
+    private readonly listProcesses: ListProcessesUseCase,
+    private readonly getProcess: GetProcessUseCase,
+    private readonly updateProcess: UpdateProcessUseCase,
+    private readonly deleteProcess: DeleteProcessUseCase,
+    private readonly publishProcess: PublishProcessUseCase,
+    private readonly archiveProcess: ArchiveProcessUseCase,
+    private readonly createPhase: CreatePhaseUseCase,
+    private readonly updatePhase: UpdatePhaseUseCase,
+    private readonly deletePhase: DeletePhaseUseCase,
+    private readonly createTransition: CreateTransitionUseCase,
+    private readonly deleteTransition: DeleteTransitionUseCase,
+  ) {}
 
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateProcessDto) {
-    return this.processes.create(user.organizationId, dto);
+    return this.createProcess.execute(user.organizationId, dto);
   }
 
   @Get()
   list(@CurrentUser() user: AuthUser) {
-    return this.processes.list(user.organizationId);
+    return this.listProcesses.execute(user.organizationId);
   }
 
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.processes.get(user.organizationId, id);
+    return this.getProcess.execute(user.organizationId, id);
   }
 
   @Patch(':id')
@@ -41,41 +67,41 @@ export class ProcessesController {
     @Param('id') id: string,
     @Body() dto: UpdateProcessDto,
   ) {
-    return this.processes.update(user.organizationId, id, dto);
+    return this.updateProcess.execute(user.organizationId, id, dto);
   }
 
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.processes.remove(user.organizationId, id);
+    return this.deleteProcess.execute(user.organizationId, id);
   }
 
   @Post(':id/publish')
   publish(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.processes.publish(user.organizationId, id);
+    return this.publishProcess.execute(user.organizationId, id);
   }
 
   @Post(':id/archive')
   archive(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.processes.archive(user.organizationId, id);
+    return this.archiveProcess.execute(user.organizationId, id);
   }
 
   @Post(':id/phases')
-  createPhase(
+  createPhaseHandler(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: CreatePhaseDto,
   ) {
-    return this.processes.createPhase(user.organizationId, id, dto);
+    return this.createPhase.execute(user.organizationId, id, dto);
   }
 
   @Patch(':id/phases/:phaseId')
-  updatePhase(
+  updatePhaseHandler(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Param('phaseId') phaseId: string,
     @Body() dto: UpdatePhaseDto,
   ) {
-    return this.processes.updatePhase(user.organizationId, id, phaseId, dto);
+    return this.updatePhase.execute(user.organizationId, id, phaseId, dto);
   }
 
   @Delete(':id/phases/:phaseId')
@@ -84,16 +110,16 @@ export class ProcessesController {
     @Param('id') id: string,
     @Param('phaseId') phaseId: string,
   ) {
-    return this.processes.removePhase(user.organizationId, id, phaseId);
+    return this.deletePhase.execute(user.organizationId, id, phaseId);
   }
 
   @Post(':id/transitions')
-  createTransition(
+  createTransitionHandler(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: CreateTransitionDto,
   ) {
-    return this.processes.createTransition(user.organizationId, id, dto);
+    return this.createTransition.execute(user.organizationId, id, dto);
   }
 
   @Delete(':id/transitions/:transitionId')
@@ -102,10 +128,6 @@ export class ProcessesController {
     @Param('id') id: string,
     @Param('transitionId') transitionId: string,
   ) {
-    return this.processes.removeTransition(
-      user.organizationId,
-      id,
-      transitionId,
-    );
+    return this.deleteTransition.execute(user.organizationId, id, transitionId);
   }
 }

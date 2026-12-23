@@ -19,11 +19,14 @@ OpsFlow/
 │   ├── api/                 # NestJS + Prisma + PostgreSQL
 │   │   ├── prisma/          # schema multi-tenant e migrations
 │   │   └── src/
-│   │       ├── auth/        # JWT, Guards e @CurrentUser
-│   │       ├── processes/   # processos, fases e transições
-│   │       ├── cases/       # casos, máquina de estados e CaseEvent
-│   │       ├── health/      # GET /health
-│   │       └── prisma/      # PrismaModule / PrismaService
+│   │       ├── domain/         # agregados, grafo e erros de domínio
+│   │       ├── application/    # casos de uso e ports
+│   │       ├── infrastructure/ # adapters Prisma, bcrypt e JWT
+│   │       ├── presentation/   # filtro HTTP de erros de domínio
+│   │       ├── auth/           # JWT, Guards e @CurrentUser
+│   │       ├── processes/      # borda HTTP de processos
+│   │       ├── cases/          # borda HTTP de casos
+│   │       └── health/         # GET /health
 │   └── web/                 # Next.js App Router + Tailwind
 │       ├── app/             # página inicial
 │       ├── components/stage # StageRenderer (SVG isométrico)
@@ -125,14 +128,17 @@ A página inicial consulta `/health` e mostra o shell do palco isométrico com u
 }
 ```
 
-Se o PostgreSQL não responder, a API continua no ar com `status: "degraded"` e `db.status: "down"`. O teste HTTP de `/health` ainda mocka o `PrismaService`. Os testes da Release 1 sobem a API contra o PostgreSQL e cobrem isolamento entre organizações e transições inválidas.
+Se o PostgreSQL não responder, a API continua no ar com `status: "degraded"` e `db.status: "down"`. O teste HTTP de `/health` ainda mocka o `PrismaService`. Os testes da Release 1 sobem a API contra o PostgreSQL e cobrem isolamento de leitura e escrita entre organizações, transições inválidas e JWT inválido ou expirado.
 
 ## Autenticação e domínio
 
-`POST /auth/register` cria a organização e o primeiro usuário. `POST /auth/login` recebe `organizationSlug`, `email` e `password`, porque o e-mail é único dentro da organização. As demais rotas exigem `Authorization: Bearer <token>`.
+`POST /auth/register` cria a organização e o primeiro usuário. Slug duplicado responde `409`. `POST /auth/login` recebe `organizationSlug`, `email` e `password`, porque o e-mail é único dentro da organização. As demais rotas exigem `Authorization: Bearer <token>` assinado em HS256. `JWT_SECRET` precisa ter ao menos 32 caracteres. O placeholder de `.env.example` serve só no desenvolvimento local; com `NODE_ENV=production` a API recusa esse valor.
 
-- Processos nascem em `DRAFT`. Fases e transições só mudam nesse estado. `POST /processes/:id/publish` valida o grafo e publica em `ACTIVE`.
-- Casos só abrem em processo `ACTIVE`, entram na fase de menor `order` e só avançam quando existe `PhaseTransition` da fase atual para o destino. Fase terminal conclui o caso. Cada criação e movimento grava `CaseEvent`.
+A API segue arquitetura hexagonal: domínio puro, casos de uso, ports e adapters Prisma. As decisões estão em `docs/adr/`.
+
+- Processos nascem em `DRAFT`. Fases e transições só mudam nesse estado, com trava na linha do processo. `POST /processes/:id/publish` valida o grafo — inclusive um caminho da fase inicial até uma terminal — e publica em `ACTIVE`.
+- O campo `condition` da transição é recusado até existir um avaliador. Não fica gravado como regra decorativa.
+- Casos só abrem em processo `ACTIVE`, entram na fase de menor `order` e só avançam quando existe `PhaseTransition` da fase atual para o destino. O movimento só grava se `currentPhaseId` e `status` ainda forem os lidos. Fase terminal conclui o caso. Cada criação e movimento grava `CaseEvent`.
 - Recurso de outra organização responde `404`, sem vazar existência.
 
 ## Stack desta fase
